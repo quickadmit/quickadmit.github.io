@@ -918,6 +918,15 @@ const endpointGroups = [
       },
       {
         method: "GET",
+        path: "/patient-verifications/states",
+        title: "List patient verification states",
+        description: "Returns the state names and abbreviations accepted in address.state when creating a patient verification. This endpoint is not paginated.",
+        query: [],
+        request: null,
+        response: responsePatientStates,
+      },
+      {
+        method: "GET",
         path: "/patient-verifications/{id}",
         title: "Get patient verification",
         description: "Returns one saved patient verification with matched patient details when available.",
@@ -939,8 +948,16 @@ const endpointGroups = [
           { name: "address.addressLine1", description: "Optional first address line; maximum 250 characters." },
           { name: "address.addressLine2", description: "Optional second address line; maximum 250 characters." },
           { name: "address.city", description: "Optional city; maximum 250 characters." },
-          { name: "address.state", description: "Optional supported two-letter US state abbreviation. Use GET /blanket-vobs/patient-states to list supported states." },
+          { name: "address.state", description: "Optional supported two-letter US state abbreviation. Use GET /patient-verifications/states to list supported states." },
           { name: "address.zipCode", description: "Optional five-digit ZIP or ZIP+4, such as 90001 or 90001-1234." },
+        ],
+      },
+      {
+        title: "Patient state response fields",
+        description: "Use the abbreviation in address.state when creating a patient verification.",
+        fields: [
+          { name: "states[].name", description: "Human-readable state name." },
+          { name: "states[].abbreviation", description: "Two-letter value to send as address.state." },
         ],
       },
       {
