@@ -29,7 +29,7 @@ const routes = [
     component: () => import("./views/ApiDocs.vue"),
     meta: {
       title: "API Documentation | QuickAdmit",
-      description: "Explore the QuickAdmit API for eligibility inquiries, Blanket VOB, batching, payer status, authentication, and response schemas.",
+      description: "Explore the QuickAdmit API for eligibility inquiries, Blanket VOB, Patient Verifier, payer outages, authentication, and response schemas.",
       robots: "noindex, follow",
     },
   },

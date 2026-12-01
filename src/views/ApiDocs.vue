@@ -21,8 +21,8 @@
               <div class="eyebrow">API documentation</div>
               <h1>QuickAdmit API</h1>
               <p>
-                Build directly into QuickAdmit's eligibility, Blanket VOB, and
-                payer workflows. The API is designed around a single app entry
+                Build directly into QuickAdmit's eligibility, Blanket VOB,
+                Patient Verifier, and payer outage workflows. The API is designed around a single app entry
                 point, API-key authentication, and account-level access.
               </p>
             </div>
@@ -144,7 +144,7 @@
             <div>
               <h3>Pagination</h3>
               <p>
-                List endpoints default to <code>page=1</code> and
+                Paginated list endpoints default to <code>page=1</code> and
                 <code>limit=25</code>. The maximum limit is
                 <code>100</code>. Responses include <code>total</code>,
                 <code>page</code>, and <code>limit</code>.
@@ -183,7 +183,7 @@
             <li>Use payer schemas to validate required fields before submitting inquiries.</li>
             <li>Send every calendar-date request field as <code>MM/DD/YYYY</code>, without a time or timezone.</li>
             <li>Handle eligibility result errors returned inside <code>remote_errors</code>.</li>
-            <li>Use retries with backoff for temporary <code>429</code> and <code>5xx</code> responses.</li>
+            <li>Use backoff for temporary <code>429</code> and <code>5xx</code> responses. Before retrying a Patient Verifier POST after a timeout, check saved history; each accepted submission counts as a new verification.</li>
           </ul>
         </section>
       </article>
@@ -415,6 +415,66 @@ const responsePayers = `{
   "limit": 25
 }`;
 
+const responsePayerOutages = `{
+  "payer_outages": [
+    {
+      "payer_name": "Example payer",
+      "payer_code": "EXAMPLE",
+      "failing_percent": 66.67,
+      "status": "high"
+    }
+  ]
+}`;
+
+const responsePatientVerification = `{
+  "patient_verification": {
+    "id": "01KBC8NQ0A0000000000000001",
+    "patient_first_name": "JANE",
+    "patient_last_name": "DOE",
+    "dob": "01/02/1980",
+    "status": "complete",
+    "patients_found": 1,
+    "patients": [
+      {
+        "first_name": "JANE",
+        "middle_name": "A",
+        "last_name": "DOE",
+        "dob": "01/02/1980",
+        "ssn": "1234",
+        "match_score": 96,
+        "address": {
+          "address_line1": "1 EXAMPLE STREET",
+          "address_line2": "APT 2",
+          "city": "LOS ANGELES",
+          "state": "CA",
+          "zip_code": "90001",
+          "reported_date": "01/01/2026"
+        }
+      }
+    ],
+    "date": "12/01/2026",
+    "user": "Example Manager"
+  }
+}`;
+
+const responsePatientVerificationList = `{
+  "patient_verifications": [
+    {
+      "id": "01KBC8NQ0A0000000000000001",
+      "patient_first_name": "JANE",
+      "patient_last_name": "DOE",
+      "dob": "01/02/1980",
+      "status": "complete",
+      "patients_found": 1,
+      "date": "12/01/2026",
+      "user": "Example Manager"
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "limit": 25
+}`;
+
 const responseProviders = `{
   "providers": [
     { "id": 42, "name": "Example Recovery Center" }
@@ -509,6 +569,15 @@ const endpointGroups = [
         request: null,
         response: schemaExample,
       },
+      {
+        method: "GET",
+        path: "/payers/outages",
+        title: "List payer outages",
+        description: "Returns outages reported by pVerify, cached for one hour. This endpoint is not paginated and does not create an inquiry or consume Patient Verifier usage. An absent payer is not proof that it is healthy. No reported outages returns an empty payer_outages array; a provider-fetch failure returns HTTP 500 with message failed to fetch payer outages.",
+        query: [],
+        request: null,
+        response: responsePayerOutages,
+      },
     ],
     fieldSections: [
       {
@@ -527,6 +596,16 @@ const endpointGroups = [
           { name: "payer.id", description: "Payer ID to send as payerId in eligibility create requests." },
           { name: "payer.name", description: "Payer display name." },
           { name: "total", description: "Total matching payers before pagination on list responses." },
+        ],
+      },
+      {
+        title: "Payer outage response fields",
+        description: "Outage values in the example are fictional. Severity is based on the reported failing percentage.",
+        fields: [
+          { name: "payer_outages[].payer_name", description: "Payer name reported by pVerify." },
+          { name: "payer_outages[].payer_code", description: "pVerify payer code, separate from the QuickAdmit payer ID used as payerId." },
+          { name: "payer_outages[].failing_percent", description: "Percentage of failing transactions; decimal values are supported." },
+          { name: "payer_outages[].status", description: "low: greater than 0% through 33%; medium: greater than 33% through 65%; high: greater than 65%." },
         ],
       },
       {
@@ -800,6 +879,106 @@ const endpointGroups = [
       },
     ],
   },
+  {
+    id: "patient-verifier",
+    title: "Patient Verifier",
+    description: "Find and confirm patient information, including address, DOB, and SSN, using demographic details. Only a last name is required. Searches and saved history belong to the account associated with the API key; hidden records are excluded. The examples below use fictional patient information.",
+    endpoints: [
+      {
+        method: "POST",
+        path: "/patient-verifications",
+        title: "Create patient verification",
+        description: "Creates a search and returns HTTP 200 with the saved verification. Check status for pending, complete, no_match, or error; HTTP 200 alone does not mean a match was found. Each accepted POST counts as one verification, including repeated criteria, reused results, and provider errors. It does not create an Inquiry or Blanket VOB.",
+        query: [],
+        request: `{
+  "patientFirstName": "Jane",
+  "patientMiddleName": "A",
+  "patientLastName": "Doe",
+  "patientDOB": "01/02/1980",
+  "patientSSN": "1234",
+  "address": {
+    "addressLine1": "1 Example Street",
+    "addressLine2": "Apt 2",
+    "city": "Los Angeles",
+    "state": "CA",
+    "zipCode": "90001"
+  }
+}`,
+        response: responsePatientVerification,
+      },
+      {
+        method: "GET",
+        path: "/patient-verifications",
+        title: "List patient verifications",
+        description: "Returns saved history, newest first, without refreshing pending rows. List rows omit the patients match payload. No results returns an empty patient_verifications array and total: 0. Patient name and DOB filters are combined with OR; account scope and status apply to every result.",
+        query: ["patientFirstName", "patientLastName", "patientDOB", "status", "page", "limit"],
+        queryExample: "/patient-verifications?patientLastName=Doe&status=complete&page=1&limit=25",
+        request: null,
+        response: responsePatientVerificationList,
+      },
+      {
+        method: "GET",
+        path: "/patient-verifications/{id}",
+        title: "Get patient verification",
+        description: "Returns the saved detail. A pending verification with a provider request ID is checked for an updated result while the subscription has a current billing period. If that check fails, HTTP 200 still returns the saved verification without a refresh warning. Poll this endpoint again later if status remains pending; there is no separate refresh endpoint. GET does not consume another verification. Missing, hidden, or inaccessible records return 404; an initial storage-read failure can return 500.",
+        query: [],
+        request: null,
+        response: responsePatientVerification,
+      },
+    ],
+    fieldSections: [
+      {
+        title: "Create request fields",
+        description: "A minimum request is {\"patientLastName\":\"Doe\"}. All other fields are optional. Names and address text are trimmed, repeated whitespace is collapsed, and text is normalized to uppercase.",
+        fields: [
+          { name: "patientLastName", description: "Required and cannot be blank. Maximum 250 characters." },
+          { name: "patientFirstName / patientMiddleName", description: "Optional; maximum 250 characters each." },
+          { name: "patientDOB", description: "Optional calendar date in MM/DD/YYYY format, without a time or timezone. Invalid dates and future DOBs are rejected." },
+          { name: "patientSSN", description: "Optional last four digits or full nine-digit SSN. Spaces and hyphens are removed before validation." },
+          { name: "address.addressLine1 / address.addressLine2 / address.city", description: "Optional; maximum 250 characters each." },
+          { name: "address.state", description: "Optional supported two-letter US state abbreviation." },
+          { name: "address.zipCode", description: "Optional five-digit ZIP or ZIP+4, such as 90001 or 90001-1234." },
+        ],
+      },
+      {
+        title: "List filters",
+        description: "Use these query parameters on GET /patient-verifications. Multiple patient-name/DOB filters match any of those patient criteria.",
+        fields: [
+          { name: "patientFirstName / patientLastName", description: "Optional case-insensitive partial name searches." },
+          { name: "patientDOB", description: "Optional exact DOB match in MM/DD/YYYY format." },
+          { name: "status", description: "Optional exact pending, complete, no_match, or error filter." },
+          { name: "page / limit", description: "Defaults to page 1 and limit 25; maximum limit is 100." },
+        ],
+      },
+      {
+        title: "Response fields and statuses",
+        description: "Create and detail responses use patient_verification; history uses patient_verifications. Only complete results include matched patients. The patients array is empty for pending, no_match, and error results.",
+        fields: [
+          { name: "id", description: "QuickAdmit verification ID used by the details endpoint." },
+          { name: "patient_first_name / patient_last_name / dob", description: "Patient search criteria stored on the verification. DOB uses MM/DD/YYYY." },
+          { name: "status", description: "pending: awaiting a final result; complete: matches returned; no_match: search completed without matches; error: verification could not be completed." },
+          { name: "patients_found", description: "Number of matched patients, separate from the number of billable searches." },
+          { name: "patients[]", description: "Matched patient first_name, middle_name, last_name, dob, ssn, match_score, and address. Omitted from list rows." },
+          { name: "patients[].match_score", description: "Number from 0 through 99, or null when unavailable." },
+          { name: "patients[].address", description: "Provider-returned address_line1, address_line2, city, state, zip_code, and reported_date. Patient details, including SSN and reported_date, reflect the provider result." },
+          { name: "message", description: "Included on error details with a readable failure message." },
+          { name: "date", description: "Creation date in America/Los_Angeles, formatted as MM/DD/YYYY." },
+          { name: "user", description: "Name of the active account manager attributed to the API-created verification." },
+        ],
+      },
+      {
+        title: "Usage, retries, and errors",
+        description: "Each accepted POST is a separate submission. There is no client request ID or idempotency key. After a timeout, check saved history before submitting again. Input validation failures and requests rejected before reservation do not consume usage; GET requests do not consume usage.",
+        fields: [
+          { name: "Allowance", description: "Accepted searches count toward the current billing-period allowance. Additional usage requires the Patient Verifier billing item for the current plan. Multiple matches still count as one verification." },
+          { name: "400", description: "Malformed create JSON or invalid history filters." },
+          { name: "403", description: "Allowance reached without additional billing, or no qualifying subscription with a current billing period. Standard API access checks also apply." },
+          { name: "409", description: "The account has no active manager for API attribution." },
+          { name: "422", description: "Invalid create fields return an errors object. Missing last name returns {\"errors\":{\"patientLastName\":\"Last name is required.\"}}." },
+        ],
+      },
+    ],
+  },
 ];
 
 const navItems = [
@@ -811,6 +990,7 @@ const navItems = [
   { id: "service-codes", label: "Service Codes" },
   { id: "eligibility", label: "Eligibility" },
   { id: "blanket-vob", label: "Blanket VOB" },
+  { id: "patient-verifier", label: "Patient Verifier" },
   { id: "pagination", label: "Pagination and errors" },
   { id: "testing", label: "Testing safely" },
 ];
