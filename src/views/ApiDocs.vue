@@ -573,7 +573,7 @@ const endpointGroups = [
         method: "GET",
         path: "/payers/outages",
         title: "List payer outages",
-        description: "Returns outages reported by pVerify, cached for one hour. This endpoint is not paginated and does not create an inquiry or consume Patient Verifier usage. An absent payer is not proof that it is healthy. No reported outages returns an empty payer_outages array; a provider-fetch failure returns HTTP 500 with message failed to fetch payer outages.",
+        description: "Returns reported payer outages, cached for one hour. This endpoint is not paginated and does not create an inquiry or consume Patient Verifier usage. An absent payer is not proof that it is healthy. No reported outages returns an empty payer_outages array; a failure to retrieve outages returns HTTP 500 with message failed to fetch payer outages.",
         query: [],
         request: null,
         response: responsePayerOutages,
@@ -602,15 +602,15 @@ const endpointGroups = [
         title: "Payer outage response fields",
         description: "Outage values in the example are fictional. Severity is based on the reported failing percentage.",
         fields: [
-          { name: "payer_outages[].payer_name", description: "Payer name reported by pVerify." },
-          { name: "payer_outages[].payer_code", description: "pVerify payer code, separate from the QuickAdmit payer ID used as payerId." },
+          { name: "payer_outages[].payer_name", description: "Payer name." },
+          { name: "payer_outages[].payer_code", description: "Payer code, separate from the QuickAdmit payer ID used as payerId." },
           { name: "payer_outages[].failing_percent", description: "Percentage of failing transactions; decimal values are supported." },
           { name: "payer_outages[].status", description: "low: greater than 0% through 33%; medium: greater than 33% through 65%; high: greater than 65%." },
         ],
       },
       {
         title: "Schema fields",
-        description: "Every key under schema.fields is a supported field you can send in POST /inquiries. Unsupported and internal provider fields are omitted.",
+        description: "Every key under schema.fields is a supported field you can send in POST /inquiries. Unsupported fields are omitted.",
         fields: [
           { name: "schema.fields.<field>.name", description: "Request key to send, for example memberId or patientBirthDate." },
           { name: "schema.fields.<field>.label", description: "Human-readable label you can show in your form." },
@@ -882,13 +882,13 @@ const endpointGroups = [
   {
     id: "patient-verifier",
     title: "Patient Verifier",
-    description: "Find and confirm patient information, including address, DOB, and SSN, using demographic details. Only a last name is required. Searches and saved history belong to the account associated with the API key; hidden records are excluded. The examples below use fictional patient information.",
+    description: "Find and confirm patient information, including address, DOB, and SSN, using demographic details.",
     endpoints: [
       {
         method: "POST",
         path: "/patient-verifications",
         title: "Create patient verification",
-        description: "Creates a search and returns HTTP 200 with the saved verification. Check status for pending, complete, no_match, or error; HTTP 200 alone does not mean a match was found. Each accepted POST counts as one verification, including repeated criteria, reused results, and provider errors. It does not create an Inquiry or Blanket VOB.",
+        description: "Creates a search and returns HTTP 200 with the saved verification. Check status for pending, complete, no_match, or error; HTTP 200 alone does not mean a match was found. Each accepted POST counts as one verification, including repeated criteria, reused results, and error results.",
         query: [],
         request: `{
   "patientFirstName": "Jane",
@@ -920,7 +920,7 @@ const endpointGroups = [
         method: "GET",
         path: "/patient-verifications/{id}",
         title: "Get patient verification",
-        description: "Returns the saved detail. A pending verification with a provider request ID is checked for an updated result while the subscription has a current billing period. If that check fails, HTTP 200 still returns the saved verification without a refresh warning. Poll this endpoint again later if status remains pending; there is no separate refresh endpoint. GET does not consume another verification. Missing, hidden, or inaccessible records return 404; an initial storage-read failure can return 500.",
+        description: "Returns the saved detail. A pending verification is checked for an updated result while the subscription has a current billing period. If that check fails, HTTP 200 still returns the saved verification without a refresh warning. Poll this endpoint again later if status remains pending; there is no separate refresh endpoint. GET does not consume another verification. Missing, hidden, or inaccessible records return 404; an initial storage-read failure can return 500.",
         query: [],
         request: null,
         response: responsePatientVerification,
@@ -960,7 +960,7 @@ const endpointGroups = [
           { name: "patients_found", description: "Number of matched patients, separate from the number of billable searches." },
           { name: "patients[]", description: "Matched patient first_name, middle_name, last_name, dob, ssn, match_score, and address. Omitted from list rows." },
           { name: "patients[].match_score", description: "Number from 0 through 99, or null when unavailable." },
-          { name: "patients[].address", description: "Provider-returned address_line1, address_line2, city, state, zip_code, and reported_date. Patient details, including SSN and reported_date, reflect the provider result." },
+          { name: "patients[].address", description: "Matched patient address: address_line1, address_line2, city, state, zip_code, and reported_date." },
           { name: "message", description: "Included on error details with a readable failure message." },
           { name: "date", description: "Creation date in America/Los_Angeles, formatted as MM/DD/YYYY." },
           { name: "user", description: "Name of the active account manager attributed to the API-created verification." },
